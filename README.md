@@ -165,7 +165,6 @@ Example: `?server=http://localhost:22345/`
 ---
 
 ## Troubleshooting
-
 - **Blank page in OBS**: make sure you're using the URL (`http://localhost:5500/`)
   and **not** the "Local file" checkbox — `file://` pages are commonly blocked
   from reaching `localhost` by the browser's network security policy.
@@ -177,3 +176,6 @@ Example: `?server=http://localhost:22345/`
 - **Cover art not showing**: confirm Songify's web server is actually running
   and reachable at the port configured in `server.js`.
 - **Check Request**: use &reset_requests=1 to check the lastest request
+  
+---
+# You can custom or change anything you want as long as you not selling these stuff because this is just a simple vibe coded project must be a free :)
