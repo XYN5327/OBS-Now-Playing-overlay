@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Now Playing — Songify Widget</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
+
+  :root{
+    --accent: #9ae7fa;
+    --bg-glass: rgba(18, 18, 20, 0.72);
+    --border-glass: rgba(255,255,255,0.2);
+    --text-main: #f6f5f1;
+    --text-sub: rgba(246,245,241,0.66);
+    --font-stack: 'Noto Sans', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans SC', sans-serif;
+    --scale: 1;
+    --main-bar-height-px: 72;
+  }
+
+  *{ box-sizing: border-box; }
+
+  html,body{
+    margin:0; padding:0;
+    background: transparent;
+    width:100%; height:100%;
+    overflow:hidden;
+    font-family: var(--font-stack);
+  }
+
+  /* ---------- WIDGET base (shared across all styles) ---------- */
+  #widget{
+    position:fixed;
+    left:50%; top:50%;
+    display:flex;
+    opacity:0;
+    transform: translate(-50%, calc(-50% + 14px));
+    transition: opacity .5s ease, transform .5s ease, box-shadow .4s ease;
+  }
+  #widget.show{ opacity:1; transform: translate(-50%, -50%); }
+
+  /* Blurred, darkened album-art backdrop sitting behind every style's
+     foreground content. Clips independently of #widget's own overflow
+     setting (the "large" style needs overflow:visible on #widget itself
+     so the cover art can pop outside the card, but the blur backdrop
+     still needs to stay clipped to the card's rounded corners). */
+  .bg-layer{
+    position:absolute; inset:0;
+    overflow:hidden;
+    border-radius: inherit;
+    z-index:0;
+    pointer-events:none;
+  }
+  .bg-layer img{
+    position:absolute;
+    top:-25%; left:-25%;
+    width:150%; height:150%;
+    object-fit:cover;
+    filter: blur(18px) saturate(170%) brightness(0.75);
+    transform: scale(1.02);
+  }
+  .bg-layer .bg-tint{
+    position:absolute; inset:0;
+    background: linear-gradient(160deg, rgba(0,0,0,0.5), rgba(0,0,0,0.8));
+  }
+
+  .cover-thumb{
+    position:relative;
+    flex:0 0 auto;
+    overflow:hidden;
+    background:#151517;
+    z-index:1;
+  }
+  .cover-thumb img{
+    width:100%; height:100%; object-fit:cover; display:block;
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  .info{ position:relative; z-index:1; }
+
+  /* Title/artist rows are fixed-width viewports; the inner span is what scrolls. */
+  .title, .artist{
+    overflow:hidden;
+    white-space:nowrap;
+    position:relative;
+  }
+  .marquee-text{
+    display:inline-block;
+    white-space:nowrap;
+    will-change: transform;
+  }
+  .marquee-text.scrolling{
+    animation-name: marquee-scroll;
+    animation-duration: var(--marquee-duration, 6s);
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+  @keyframes marquee-scroll{
+    0%, 12%   { transform: translateX(0); }
+    45%, 55%  { transform: translateX(var(--marquee-distance, 0px)); }
+    88%, 100% { transform: translateX(0); }
+  }
+
+  .progress-track{ position:relative; overflow:hidden; z-index:1; }
+  .progress-fill{
+    height:100%;
+    width:0%;
+    background: var(--accent);
+    transition: width .5s linear, background .4s ease;
+  }
+
+  .eq{ display:flex; align-items:flex-end; gap: calc(2px * var(--scale)); height: calc(9px * var(--scale)); }
+  .eq span{
+    display:block; width: calc(2.5px * var(--scale)); background: var(--accent);
+    border-radius:1px;
+    animation: bounce 0.9s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+  .eq span:nth-child(1){ animation-delay: 0s; }
+  .eq span:nth-child(2){ animation-delay: 0.15s; }
+  .eq span:nth-child(3){ animation-delay: 0.3s; }
+  .eq.playing span{ animation-play-state: running; }
+  @keyframes bounce{
+    0%,100%{ height: calc(3px * var(--scale)); }
+    50%{ height: calc(9px * var(--scale)); }
+  }
+
+  /* ================= STYLE: glass (original) ================= */
+  #widget.style-glass{
+    width: calc(250px * var(--scale));
+    height: calc(72px * var(--scale));
+    align-items:center;
+    gap: calc(12px * var(--scale));
+    padding: 0 calc(16px * var(--scale)) 0 calc(8px * var(--scale));
+    border-radius: calc(18px * var(--scale));
+    background: var(--bg-glass);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--border-glass);
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255,255,255,0.08);
+    overflow:hidden;
+    position:relative;
+  }
+  .style-glass .cover-thumb{
+    width: calc(56px * var(--scale));
+    height: calc(56px * var(--scale));
+    border-radius: calc(12px * var(--scale));
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.08);
+  }
+  .style-glass .info{
+    flex:1 1 auto; min-width:0;
+    display:flex; flex-direction:column; justify-content:center;
+    gap: calc(3px * var(--scale));
+  }
+  .style-glass .status-row{ display:flex; align-items:center; gap: calc(6px * var(--scale)); }
+  .style-glass .status-label{
+    font-size: calc(9.5px * var(--scale));
+    letter-spacing:0.12em; text-transform:uppercase;
+    color: var(--accent); font-weight:700;
+  }
+  .style-glass .title{
+    font-family: var(--font-stack); font-weight:600;
+    font-size: calc(14.5px * var(--scale)); color: var(--text-main); line-height:1.3;
+  }
+  .style-glass .artist{
+    font-family: var(--font-stack); font-weight:400;
+    font-size: calc(12px * var(--scale)); color: var(--text-sub);
+  }
+  .style-glass .progress-track{
+    position:absolute; left:0; right:0; bottom:0;
+    height: calc(3px * var(--scale)); background: rgba(255,255,255,0.10);
+  }
+
+  /* ================= STYLE: large (big cover, elapsed/remaining time) ================= */
+  #widget.style-large{
+    width: calc(360px * var(--scale));
+    height: calc(88px * var(--scale));
+    align-items:center;
+    border-radius: calc(16px * var(--scale));
+    background: linear-gradient(135deg, rgba(28,32,52,0.62), rgba(10,10,14,0.62));
+    box-shadow: 0 18px 44px rgba(0,0,0,0.55);
+    overflow:visible;
+    position:relative;
+  }
+  .style-large .bg-layer{ border-radius: calc(16px * var(--scale)); }
+  .style-large .cover-thumb{
+    position:absolute;
+    left: calc(-10px * var(--scale));
+    top: calc(-12px * var(--scale));
+    width: calc(100px * var(--scale));
+    height: calc(100px * var(--scale));
+    border-radius: calc(14px * var(--scale));
+    transform: rotate(-3deg);
+    box-shadow: 0 16px 34px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.08);
+    z-index:2;
+  }
+  .style-large .info{
+    margin-left: calc(92px * var(--scale));
+    padding: calc(14px * var(--scale)) calc(18px * var(--scale)) calc(14px * var(--scale)) calc(10px * var(--scale));
+    display:flex; flex-direction:column; justify-content:center;
+    gap: calc(5px * var(--scale));
+    width:100%;
+    min-width:0;
+  }
+  .style-large .title{
+    font-family: var(--font-stack); font-weight:800;
+    font-size: calc(18px * var(--scale)); color: var(--text-main); line-height:1.25;
+  }
+  .style-large .artist{
+    font-family: var(--font-stack); font-weight:500;
+    font-size: calc(13px * var(--scale)); color: var(--text-sub);
+  }
+  .style-large .time-row{
+    display:flex; justify-content:space-between; align-items:center;
+    font-family: var(--font-stack); font-weight:700;
+    font-size: calc(11.5px * var(--scale)); color: var(--text-sub);
+    margin-top: calc(2px * var(--scale));
+  }
+  .style-large .progress-track{
+    height: calc(4px * var(--scale));
+    border-radius: calc(2px * var(--scale));
+    background: rgba(255,255,255,0.14);
+    margin-top: calc(3px * var(--scale));
+  }
+
+  /* ================= STYLE: vibrant (color-forward, small cover, waveform) ================= */
+  #widget.style-vibrant{
+    width: calc(360px * var(--scale));
+    height: calc(96px * var(--scale));
+    align-items:center;
+    gap: calc(14px * var(--scale));
+    padding: calc(12px * var(--scale)) calc(18px * var(--scale)) calc(12px * var(--scale)) calc(12px * var(--scale));
+    border-radius: calc(20px * var(--scale));
+    background: rgba(16,17,22,0.60);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.5);
+    overflow:hidden;
+    position:relative;
+  }
+  .style-vibrant .cover-thumb{
+    width: calc(64px * var(--scale));
+    height: calc(64px * var(--scale));
+    border-radius: calc(12px * var(--scale));
+    box-shadow: 0 6px 18px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.08);
+  }
+
+  /* ================= STYLE: player (flush full-height cover, full-width progress) ================= */
+  #widget.style-player{
+    width: calc(340px * var(--scale));
+    height: calc(96px * var(--scale));
+    align-items:stretch;
+    gap:0;
+    border-radius: calc(16px * var(--scale));
+    background: rgba(18,19,26,0.60);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.5);
+    overflow:hidden;
+    position:relative;
+  }
+  .style-player .cover-thumb{
+    width: calc(96px * var(--scale));
+    height:100%;
+    border-radius:0;
+  }
+  .style-player .info{
+    flex:1 1 auto; min-width:0;
+    display:flex; flex-direction:column; justify-content:center;
+    padding: calc(14px * var(--scale)) calc(18px * var(--scale));
+    gap: calc(6px * var(--scale));
+  }
+
+  /* shared text/wave styling used by both vibrant and player */
+  .style-vibrant .title, .style-player .title{
+    font-family: var(--font-stack); font-weight:800;
+    font-size: calc(16px * var(--scale)); color: var(--accent); line-height:1.25;
+  }
+  .style-vibrant .artist, .style-player .artist{
+    font-family: var(--font-stack); font-weight:500;
+    font-size: calc(12.5px * var(--scale)); color: var(--text-sub);
+  }
+  .style-vibrant .wave-row, .style-player .wave-row{
+    display:flex; align-items:center; gap: calc(8px * var(--scale));
+    margin-top: calc(4px * var(--scale));
+  }
+  .style-vibrant .wave-time, .style-player .wave-time{
+    font-family: var(--font-stack); font-weight:700;
+    font-size: calc(11px * var(--scale)); color: var(--accent);
+    flex:0 0 auto;
+  }
+  .style-vibrant .waveform, .style-player .waveform{
+    flex:1 1 auto; min-width:0;
+    display:flex; align-items:center; gap: calc(2px * var(--scale));
+    height: calc(18px * var(--scale));
+    overflow:hidden;
+  }
+  .wave-bar{
+    flex:1 1 auto;
+    min-width: calc(2px * var(--scale));
+    max-width: calc(3.5px * var(--scale));
+    border-radius: calc(1px * var(--scale));
+    background: var(--accent);
+    opacity:0.85;
+    transform-origin: center;
+    animation: wave-pulse 1s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+  .waveform.playing .wave-bar{ animation-play-state: running; }
+  @keyframes wave-pulse{
+    0%,100%{ transform: scaleY(0.55); }
+    50%{ transform: scaleY(1); }
+  }
+  #widget.style-vibrant .progress-track,
+  #widget.style-player .progress-track{
+    position:absolute; left:0; right:0; bottom:0;
+    height: calc(4px * var(--scale));
+    background: rgba(255,255,255,0.12);
+  }
+
+  /* ---------- REQUEST POPUP: shown briefly when a viewer requests a song ---------- */
+  #requestPopup{
+    position:fixed;
+    left:43%;
+    bottom: calc(50% + ((var(--main-bar-height-px) * 1px * var(--scale)) / 2) + (12px * var(--scale)));
+    width: calc(250px * var(--scale));
+    display:flex;
+    align-items:center;
+    gap: calc(12px * var(--scale));
+    padding: calc(10px * var(--scale)) calc(16px * var(--scale)) calc(10px * var(--scale)) calc(8px * var(--scale));
+    border-radius: calc(18px * var(--scale));
+    background: var(--bg-glass);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--border-glass);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08);
+    opacity:0;
+    transform: translateX(-50%) translateY(10px);
+    transition: opacity .4s ease, transform .4s ease;
+    pointer-events:none;
+    z-index:10;
+  }
+  #requestPopup.show{ opacity:1; transform: translateX(-50%) translateY(0); }
+  #requestPopup .cover-thumb{
+    width: calc(48px * var(--scale));
+    height: calc(48px * var(--scale));
+    border-radius: calc(10px * var(--scale));
+  }
+  .request-sentence{
+    font-family: var(--font-stack); font-weight:500;
+    font-size: calc(13px * var(--scale)); color: var(--text-main);
+    line-height:1.35;
+  }
+  .req-user, .req-song{
+    font-weight:800;
+    color: var(--accent);
+  }
+  .request-artist{
+    font-family: var(--font-stack); font-weight:400;
+    font-size: calc(11.5px * var(--scale)); color: var(--text-sub);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    margin-top: calc(2px * var(--scale));
+  }
+
+  #debug{
+    position:fixed; left:24px; bottom:24px;
+    max-width:460px;
+    font-family: monospace;
+    font-size:11px;
+    line-height:1.5;
+    color:#ffb199;
+    background: rgba(0,0,0,0.75);
+    border:1px solid rgba(255,255,255,0.15);
+    border-radius:8px;
+    padding:8px 10px;
+    white-space:pre-wrap;
+    word-break: break-all;
+    display:none;
+  }
+  #debug.show{ display:block; }
+  #debug b{ color:#fff; }
+</style>
+</head>
+<body>
+
+  <div id="widget"></div>
+
+  <div id="requestPopup">
+    <div class="cover-thumb"><img id="reqCover" alt="Requested album cover"></div>
+    <div class="info">
+      <div class="request-sentence">
+        <span class="req-user" id="reqUser"></span> is requesting <span class="req-song" id="reqSong"></span>
+      </div>
+      <div class="request-artist" id="reqArtist"></div>
+    </div>
+  </div>
+
+  <div id="debug"></div>
+
+<script>
+(function(){
+  window.addEventListener('error', (e) => {
+    console.error('Songify widget script error:', e.message);
+  });
+
+  const DEFAULT_SERVER_URL = '/api/now-playing';
+  const SCALE_KEY = 'songify_widget_scale';
+  const HIDE_DELAY_MS = 5000;
+  // Set to false to always use the fixed --accent color from the CSS above,
+  // instead of sampling a color from each song's album cover.
+  // Can also be overridden per-load with ?accent=static or ?accent=dynamic
+  const DYNAMIC_ACCENT_ENABLED_DEFAULT = true;
+
+  const BG_LAYER = `<div class="bg-layer"><img class="js-cover-bg" alt=""><div class="bg-tint"></div></div>`;
+
+  const STYLES = {
+    glass: {
+      barHeight: 72,
+      template: BG_LAYER + `
+        <div class="cover-thumb"><img class="js-cover" alt="Album cover"></div>
+        <div class="info">
+          <div class="status-row">
+            <span class="status-label js-eyebrow">Now Playing</span>
+            <span class="eq js-eq"><span></span><span></span><span></span></span>
+          </div>
+          <div class="title"><span class="marquee-text js-title-inner">—</span></div>
+          <div class="artist"><span class="marquee-text js-artist-inner">—</span></div>
+        </div>
+        <div class="progress-track"><div class="progress-fill js-progress"></div></div>
+      `
+    },
+    large: {
+      barHeight: 88,
+      template: BG_LAYER + `
+        <div class="cover-thumb"><img class="js-cover" alt="Album cover"></div>
+        <div class="info">
+          <div class="title"><span class="marquee-text js-title-inner">—</span></div>
+          <div class="artist"><span class="marquee-text js-artist-inner">—</span></div>
+          <div class="time-row">
+            <span class="js-time-current">0:00</span>
+            <span class="js-time-remaining">-0:00</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill js-progress"></div></div>
+        </div>
+      `
+    },
+    vibrant: {
+      barHeight: 96,
+      template: BG_LAYER + `
+        <div class="cover-thumb"><img class="js-cover" alt="Album cover"></div>
+        <div class="info">
+          <div class="title"><span class="marquee-text js-title-inner">—</span></div>
+          <div class="artist"><span class="marquee-text js-artist-inner">—</span></div>
+          <div class="wave-row">
+            <span class="wave-time js-time-current">0:00</span>
+            <div class="waveform js-waveform"></div>
+            <span class="wave-time js-time-remaining">-0:00</span>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill js-progress"></div></div>
+      `
+    },
+    player: {
+      barHeight: 96,
+      template: BG_LAYER + `
+        <div class="cover-thumb"><img class="js-cover" alt="Album cover"></div>
+        <div class="info">
+          <div class="title"><span class="marquee-text js-title-inner">—</span></div>
+          <div class="artist"><span class="marquee-text js-artist-inner">—</span></div>
+          <div class="wave-row">
+            <span class="wave-time js-time-current">0:00</span>
+            <div class="waveform js-waveform"></div>
+            <span class="wave-time js-time-remaining">-0:00</span>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill js-progress"></div></div>
+      `
+    }
+  };
+
+  const params = new URLSearchParams(window.location.search);
+  const serverUrl = params.get('server') || DEFAULT_SERVER_URL;
+  const scale = parseFloat(params.get('scale') || localStorage.getItem(SCALE_KEY)) || 1.4;
+
+  const accentParam = params.get('accent'); // 'static' or 'dynamic'
+  const dynamicAccentEnabled =
+    accentParam === 'static' ? false :
+    accentParam === 'dynamic' ? true :
+    DYNAMIC_ACCENT_ENABLED_DEFAULT;
+
+  // ?accent_color=ffffff or ?accent_color=%23ffffff (a literal # in a URL
+  // starts the "fragment" and never reaches the query string, so accepting
+  // it without the # too makes this much less of a footgun).
+  const accentColorParam = params.get('accent_color');
+  if(accentColorParam){
+    let colorVal = accentColorParam.trim();
+    if(/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/.test(colorVal)){
+      colorVal = '#' + colorVal;
+    }
+    document.documentElement.style.setProperty('--accent', colorVal);
+  }
+
+  // ?style=glass (default) | large | vibrant | player
+  const styleKey = STYLES[params.get('style')] ? params.get('style') : 'glass';
+  const activeStyle = STYLES[styleKey];
+
+  const widgetEl = document.getElementById('widget');
+  const debugEl = document.getElementById('debug');
+  const requestPopupEl = document.getElementById('requestPopup');
+  let lastSongId = null;
+  let pollTimer = null;
+  let hideTimer = null;
+
+  const SEEN_REQUESTS_KEY = 'songify_widget_seen_requests';
+  if(params.get('reset_requests') === '1'){
+    localStorage.removeItem(SEEN_REQUESTS_KEY);
+  }
+  function loadSeenRequestIds(){
+    try{
+      const raw = localStorage.getItem(SEEN_REQUESTS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.slice(-200) : []); // keep it bounded
+    }catch(e){
+      return new Set();
+    }
+  }
+  function persistSeenRequestIds(){
+    try{
+      localStorage.setItem(SEEN_REQUESTS_KEY, JSON.stringify([...seenRequestIds].slice(-200)));
+    }catch(e){ /* ignore quota errors */ }
+  }
+  const seenRequestIds = loadSeenRequestIds();
+  let requestQueue = [];
+  let requestPopupActive = false;
+
+  // Build the chosen style's markup once at startup.
+  widgetEl.className = 'style-' + styleKey;
+  widgetEl.innerHTML = activeStyle.template;
+  document.documentElement.style.setProperty('--main-bar-height-px', activeStyle.barHeight);
+  document.documentElement.style.setProperty('--scale', scale);
+
+  // Cache references into the freshly-built markup.
+  const coverImg = widgetEl.querySelector('.js-cover');
+  const coverBgImg = widgetEl.querySelector('.js-cover-bg');
+  const eyebrowEl = widgetEl.querySelector('.js-eyebrow');
+  const eqEl = widgetEl.querySelector('.js-eq');
+  const titleInner = widgetEl.querySelector('.js-title-inner');
+  const artistInner = widgetEl.querySelector('.js-artist-inner');
+  const progressFillEl = widgetEl.querySelector('.js-progress');
+  const timeCurrentEl = widgetEl.querySelector('.js-time-current');
+  const timeRemainingEl = widgetEl.querySelector('.js-time-remaining');
+  const waveformEl = widgetEl.querySelector('.js-waveform');
+
+  startPolling(serverUrl);
+  startPlaybackTicker();
+
+  function showDebug(msg){
+    debugEl.classList.add('show');
+    debugEl.innerHTML = msg + `<br><br>Default URL is <b>${DEFAULT_SERVER_URL}</b> — override it by adding <b>?server=http://localhost:PORT/</b> to this file's URL, or edit DEFAULT_SERVER_URL directly in the HTML.`;
+  }
+  function hideDebug(){
+    debugEl.classList.remove('show');
+  }
+
+  // Keeps the widget visible for a grace period after playback pauses or
+  // stops, then fades it out — instead of vanishing (or flickering) instantly.
+  function scheduleHide(){
+    if(hideTimer) return;
+    hideTimer = setTimeout(() => {
+      widgetEl.classList.remove('show');
+      hideTimer = null;
+    }, HIDE_DELAY_MS);
+  }
+  function cancelHide(){
+    if(hideTimer){
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  }
+
+  function startPolling(base){
+    poll(base);
+    pollTimer = setInterval(() => poll(base), 1500);
+  }
+
+  async function poll(base){
+    try{
+      const res = await fetch(base, { cache: 'no-store' });
+      if(!res.ok){
+        showDebug(`<b>Server responded with an error</b>\nStatus: ${res.status} ${res.statusText}\nURL: ${base}`);
+        return;
+      }
+      let data;
+      try{
+        data = await res.json();
+      }catch(parseErr){
+        showDebug(`<b>Response wasn't valid JSON</b>\n${parseErr.message}\nURL: ${base}`);
+        return;
+      }
+      render(data, base);
+      handleRequests(data);
+    }catch(e){
+      showDebug(
+        `<b>Can't reach the server</b>\n${e.message}\nURL: ${base}\n\n` +
+        `Most likely causes:\n` +
+        `• Songify's web server isn't running\n` +
+        `• Wrong address/port\n` +
+        `• CORS: Songify isn't sending Access-Control-Allow-Origin, so the browser blocks the response even though the request succeeds`
+      );
+    }
+  }
+
+  function pickCover(albums){
+    if(!albums || !albums.length) return null;
+    const sorted = [...albums].sort((a,b) => (b.Width||0) - (a.Width||0));
+    return sorted[0].Url || null;
+  }
+
+  function updateMarquee(inner){
+    if(!inner) return;
+    const box = inner.parentElement;
+    inner.classList.remove('scrolling');
+    inner.style.transform = 'translateX(0)';
+    requestAnimationFrame(() => {
+      const overflow = inner.scrollWidth - box.clientWidth;
+      if(overflow > 4){
+        const distance = -(overflow + 6);
+        const pxPerSecond = 32;
+        const duration = Math.max(5, (Math.abs(distance) / pxPerSecond) * 2 + 3);
+        inner.style.setProperty('--marquee-distance', distance + 'px');
+        inner.style.setProperty('--marquee-duration', duration.toFixed(2) + 's');
+        inner.classList.add('scrolling');
+      }
+    });
+  }
+
+  function formatTime(ms){
+    if(!isFinite(ms) || ms < 0) ms = 0;
+    const totalSec = Math.floor(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  // Local clock so elapsed/remaining time (and the progress bar) update
+  // smoothly every second instead of only jumping on each ~1.5s poll.
+  let playbackAnchor = { progressMs: 0, durationMs: 0, isPlaying: false, capturedAt: 0 };
+  function startPlaybackTicker(){
+    setInterval(updatePlaybackDisplay, 500);
+  }
+  function updatePlaybackDisplay(){
+    const { progressMs, durationMs, isPlaying, capturedAt } = playbackAnchor;
+    if(!durationMs){
+      if(progressFillEl) progressFillEl.style.width = '0%';
+      return;
+    }
+    const elapsed = isPlaying ? (Date.now() - capturedAt) : 0;
+    const currentMs = Math.min(durationMs, Math.max(0, progressMs + elapsed));
+    const remainingMs = Math.max(0, durationMs - currentMs);
+
+    if(progressFillEl) progressFillEl.style.width = ((currentMs / durationMs) * 100) + '%';
+    if(timeCurrentEl) timeCurrentEl.textContent = formatTime(currentMs);
+    if(timeRemainingEl) timeRemainingEl.textContent = '-' + formatTime(remainingMs);
+  }
+
+  function buildWaveform(){
+    if(!waveformEl) return;
+    waveformEl.innerHTML = '';
+    const barCount = 24;
+    for(let i = 0; i < barCount; i++){
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar';
+      const heightPct = 30 + Math.round(Math.random() * 70);
+      bar.style.height = heightPct + '%';
+      bar.style.animationDelay = (Math.random() * 0.6).toFixed(2) + 's';
+      waveformEl.appendChild(bar);
+    }
+  }
+
+  function render(payload, base){
+    // Real Songify response nests the current track under Track.Data
+    const track = payload && payload.Track && payload.Track.Data;
+    const hasSong = track && track.Title;
+
+    if(!hasSong){
+      hideDebug();
+      if(widgetEl.classList.contains('show') && !hideTimer){
+        scheduleHide();
+      }
+      return;
+    }
+
+    hideDebug();
+
+    if(track.IsPlaying){
+      cancelHide();
+      widgetEl.classList.add('show');
+    } else if(widgetEl.classList.contains('show') && !hideTimer){
+      // Just transitioned to paused while visible — start the one grace-period countdown.
+      scheduleHide();
+    }
+
+    if(eqEl){
+      if(track.IsPlaying) eqEl.classList.add('playing');
+      else eqEl.classList.remove('playing');
+    }
+    if(eyebrowEl){
+      eyebrowEl.textContent = track.IsPlaying ? 'Now Playing' : 'Paused';
+    }
+    if(waveformEl){
+      if(track.IsPlaying) waveformEl.classList.add('playing');
+      else waveformEl.classList.remove('playing');
+    }
+
+    playbackAnchor = {
+      progressMs: track.Progress || 0,
+      durationMs: track.DurationTotal || 0,
+      isPlaying: !!track.IsPlaying,
+      capturedAt: Date.now(),
+    };
+    updatePlaybackDisplay();
+
+    const songId = track.SongId || (track.Title + '|' + track.Artists);
+    if(songId !== lastSongId){
+      lastSongId = songId;
+      if(titleInner) titleInner.textContent = track.Title || '';
+      if(artistInner) artistInner.textContent = track.Artists || '';
+      updateMarquee(titleInner);
+      updateMarquee(artistInner);
+      buildWaveform();
+      if(waveformEl && track.IsPlaying) waveformEl.classList.add('playing');
+
+      const coverUrl = pickCover(track.Albums);
+      if(coverImg){
+        if(coverUrl){
+          // Show the cover plainly, no CORS attribute here — some CDNs block
+          // rendering entirely if crossorigin is requested but not supported.
+          coverImg.src = coverUrl;
+
+          if(dynamicAccentEnabled){
+            const probe = new Image();
+            probe.crossOrigin = 'anonymous';
+            probe.onload = () => extractAccent(probe);
+            probe.onerror = () => {};
+            probe.src = coverUrl;
+          }
+        } else {
+          coverImg.removeAttribute('src');
+        }
+      }
+      if(coverBgImg){
+        if(coverUrl) coverBgImg.src = coverUrl;
+        else coverBgImg.removeAttribute('src');
+      }
+    }
+  }
+
+  function rgbToHsl(r, g, b){
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h, s, l = (max + min) / 2;
+    if(max === min){
+      h = s = 0;
+    } else {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch(max){
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l){
+    let r, g, b;
+    if(s === 0){
+      r = g = b = l;
+    } else {
+      const hue2rgb = (p, q, t) => {
+        if(t < 0) t += 1;
+        if(t > 1) t -= 1;
+        if(t < 1/6) return p + (q - p) * 6 * t;
+        if(t < 1/2) return q;
+        if(t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  function extractAccent(img){
+    try{
+      const canvas = document.createElement('canvas');
+      const size = 16;
+      canvas.width = size; canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      let r=0,g=0,b=0,count=0;
+      for(let i=0;i<data.length;i+=4){
+        const alpha = data[i+3];
+        if(alpha < 100) continue;
+        r += data[i]; g += data[i+1]; b += data[i+2];
+        count++;
+      }
+      if(!count) return;
+      r = Math.round(r/count); g = Math.round(g/count); b = Math.round(b/count);
+
+      // Work in HSL so dark/muddy covers get pushed to a clearly bright,
+      // saturated accent instead of just being nudged slightly lighter.
+      let [h, s, l] = rgbToHsl(r, g, b);
+      s = Math.min(1, s * 1.3 + 0.15);       // punch up saturation
+      l = Math.max(0.62, Math.min(0.82, l * 1.1 + 0.12)); // enforce a brightness floor
+      const [nr, ng, nb] = hslToRgb(h, s, l);
+
+      const accent = `rgb(${nr},${ng},${nb})`;
+      document.documentElement.style.setProperty('--accent', accent);
+    }catch(e){
+      // Canvas got tainted (cross-origin without CORS headers) — keep default accent.
+    }
+  }
+
+  // Google Fonts loads async; text width can shift once the real font is
+  // ready, so re-check whether marquee is needed after fonts finish loading.
+  if(document.fonts && document.fonts.ready){
+    document.fonts.ready.then(() => {
+      updateMarquee(titleInner);
+      updateMarquee(artistInner);
+    });
+  }
+
+  function handleRequests(payload){
+    const queue = payload && payload.Queue;
+    if(!queue) return;
+
+    const currentlyPlayingId =
+      payload.Track && payload.Track.Data && payload.Track.Data.SongId;
+
+    const requestsList = Array.isArray(queue.Requests) ? queue.Requests : [];
+    const tracksList = Array.isArray(queue.Tracks) ? queue.Tracks : [];
+
+    [...requestsList, ...tracksList].forEach(req => {
+      const reqId = req.trackid || req.TrackId || req.SongId || req.uuid;
+      if(currentlyPlayingId && reqId === currentlyPlayingId) return;
+      processIncomingRequest(req);
+    });
+
+    processRequestQueue();
+  }
+
+  function processIncomingRequest(req){
+      const id = req.trackid || req.TrackId || req.uuid || req.SongId ||
+                 ((req.title || req.Title || '') + '|' + (req.artist || req.Artists || ''));
+      if(!id || seenRequestIds.has(id)) return;
+      seenRequestIds.add(id);
+      persistSeenRequestIds();
+
+      const requesterRaw =
+        req.requester ||
+        (req.Requester && (typeof req.Requester === 'string' ? req.Requester : req.Requester.Name)) ||
+        (req.FullRequester && req.FullRequester.Name) ||
+        '';
+      const requesterName = requesterRaw.toString().trim();
+
+      // Ignore auto-queued tracks and anything with no real requester name.
+      if(!requesterName || requesterName.toLowerCase() === 'spotify') return;
+
+      const cover =
+        req.albumcover || req.AlbumCover ||
+        pickCover(req.Albums || req.albums) || '';
+
+      requestQueue.push({
+        title: req.title || req.Title || '',
+        artist: req.artist || req.Artists || '',
+        cover,
+        requester: requesterName,
+      });
+  }
+
+  function processRequestQueue(){
+    if(requestPopupActive || requestQueue.length === 0) return;
+    const item = requestQueue.shift();
+    showRequestPopup(item);
+  }
+
+  function showRequestPopup(item){
+    requestPopupActive = true;
+
+    document.getElementById('reqUser').textContent = item.requester;
+    document.getElementById('reqSong').textContent = item.title;
+    document.getElementById('reqArtist').textContent = item.artist;
+
+    const reqCover = document.getElementById('reqCover');
+    if(item.cover){
+      reqCover.src = item.cover;
+    } else {
+      reqCover.removeAttribute('src');
+    }
+
+    requestPopupEl.classList.add('show');
+
+    // const visibleDuration = 3000 + Math.random() * 2000; // 3-5 seconds
+    const visibleDuration = 5000; // 5 seconds
+    setTimeout(() => {
+      requestPopupEl.classList.remove('show');
+      setTimeout(() => {
+        requestPopupActive = false;
+        processRequestQueue();
+      }, 450);
+    }, visibleDuration);
+  }
+})();
+</script>
+
+</body>
+</html>
