@@ -1,0 +1,13 @@
+{
+  "name": "songify-obs-widget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serves the Songify Now Playing OBS widget and proxies Songify's local API.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
