@@ -11,7 +11,7 @@ overlay. It also pops up a small card whenever a viewer requests a song.
 
 | File | Purpose |
 |---|---|
-| `server.js` | Small Node.js server. Serves the widget page and proxies Songify's local API on the same origin (avoids CORS/`file://` issues). |
+| `server.js` | Small Node.js server. Serves the widget page and proxies Songify's local API on the same origin. |
 | `songify-now-playing.html` | The widget itself. |
 | `package.json` | Optional — lets you run `npm start`. No external dependencies. |
 
